@@ -59,15 +59,42 @@ const SAUDI_PLATE_PATTERN = new RegExp(
   `^(\\d{1,4})([${SAUDI_PLATE_LATIN}]{1,3})$`,
 );
 
+/** Alef forms people type for the plate letter "أ". */
+const ALEF_VARIANTS = new Set(["ا", "إ", "آ"]);
+
+/** Keeps only plate digits (max 4), turning Arabic-Indic and Persian digits into Western ones. */
+export function sanitizePlateDigits(raw: string): string {
+  let digits = "";
+
+  for (const char of raw) {
+    const code = char.charCodeAt(0);
+
+    if (code >= 0x0660 && code <= 0x0669) {
+      digits += String(code - 0x0660);
+    } else if (code >= 0x06f0 && code <= 0x06f9) {
+      digits += String(code - 0x06f0);
+    } else if (/\d/.test(char)) {
+      digits += char;
+    }
+
+    if (digits.length === 4) {
+      break;
+    }
+  }
+
+  return digits;
+}
+
 /** Keeps only Saudi plate letters, mapping Arabic input to its Latin letter. */
 export function sanitizePlateLetters(raw: string): string {
   let letters = "";
 
   for (const char of raw) {
     const upper = char.toUpperCase();
+    const arabic = ALEF_VARIANTS.has(char) ? "أ" : char;
     const latin = LATIN_TO_ARABIC_PLATE_LETTER[upper]
       ? upper
-      : ARABIC_TO_LATIN_PLATE_LETTER[char];
+      : ARABIC_TO_LATIN_PLATE_LETTER[arabic];
 
     if (!latin) {
       continue;
@@ -84,8 +111,8 @@ export function sanitizePlateLetters(raw: string): string {
 
 export function normalizePlateValue(plate: string): string {
   const compact = plate.trim().replace(/\s+/g, "");
-  const match = compact.match(/^(\d{0,4})(.*)$/);
-  const digits = match?.[1] ?? "";
+  const match = compact.match(/^([\d\u0660-\u0669\u06f0-\u06f9]*)(.*)$/);
+  const digits = sanitizePlateDigits(match?.[1] ?? "");
   const letters = sanitizePlateLetters(match?.[2] ?? "");
   return `${digits}${letters}`;
 }
@@ -94,3 +121,30 @@ export function isValidSaudiPlate(plate: string): boolean {
   const normalized = normalizePlateValue(plate);
   return SAUDI_PLATE_PATTERN.test(normalized);
 }
+
+export type SaudiPlateType =
+  | "private"
+  | "public"
+  | "diplomatic"
+  | "temporary"
+  | "commercial";
+
+/**
+ * Colors of the KSA strip per plate type, and the shape drawn under it:
+ * a polygon's points (16×16 box), "" for a dot, or null for no shape.
+ * The private plate keeps the plate's own colors, so it has none here.
+ */
+export const SAUDI_PLATE_TYPES: Record<
+  SaudiPlateType,
+  { stripBg: string | null; stripText: string | null; symbol: string | null }
+> = {
+  private: { stripBg: null, stripText: null, symbol: "" },
+  public: { stripBg: "#FACC15", stripText: "#111827", symbol: "8,2 14,13 2,13" },
+  diplomatic: { stripBg: "#00843D", stripText: "#FFFFFF", symbol: null },
+  temporary: { stripBg: "#D1D5DB", stripText: "#111827", symbol: "13,2 13,14 2,8" },
+  commercial: { stripBg: "#0284C7", stripText: "#111827", symbol: "2,3 14,3 8,14" },
+};
+
+export const SAUDI_PLATE_TYPE_IDS = Object.keys(
+  SAUDI_PLATE_TYPES,
+) as SaudiPlateType[];

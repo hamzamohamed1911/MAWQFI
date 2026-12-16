@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   FormControl,
   FormField,
@@ -15,16 +15,79 @@ import { BookingInput } from "@/lib/schemas/booking.schema";
 import { UseFormReturn } from "react-hook-form";
 import { Input } from "../ui/input";
 import Image from "next/image";
+import { Globe } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { Button } from "../ui/button";
 import { ParkingZone } from "@/lib/zones";
 import {
+  SAUDI_PLATE_TYPES,
+  SAUDI_PLATE_TYPE_IDS,
+  type SaudiPlateType,
   isValidSaudiPlate,
+  sanitizePlateDigits,
   sanitizePlateLetters,
   toArabicPlateDigits,
   toArabicPlateLetters,
 } from "@/lib/utils/saudi-plate";
 import { ZoneCard } from "./zone-card";
+
+const PLATE_TYPE_LABEL_KEYS = {
+  private: "plateTypePrivate",
+  public: "plateTypePublic",
+  diplomatic: "plateTypeDiplomatic",
+  temporary: "plateTypeTemporary",
+  commercial: "plateTypeCommercial",
+} as const satisfies Record<SaudiPlateType, string>;
+
+/** Segmented pill tab: the active plate kind is filled with the brand green. */
+const PLATE_TAB_TRIGGER_CLASS =
+  "flex h-full min-w-0 cursor-pointer flex-row items-center justify-center gap-2 rounded-full px-3 text-center text-sm font-semibold text-natural-800 transition-colors hover:bg-white/70 hover:text-natural-1000 md:text-base dark:text-natural-200 dark:hover:bg-white/10 dark:hover:text-white data-[state=active]:bg-primary-500 data-[state=active]:text-white data-[state=active]:shadow-sm data-[state=active]:hover:bg-primary-500";
+
+/** Shape under the KSA strip: a polygon, a dot ("") or nothing (null). */
+function PlateSymbol({
+  symbol,
+  className,
+}: {
+  symbol: string | null;
+  className?: string;
+}) {
+  // No shape (diplomatic): keep an empty box of the same size so the plate
+  // and the chip keep their height when switching types.
+  if (symbol === null) {
+    return <span className={className} aria-hidden="true" />;
+  }
+
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      {symbol ? <polygon points={symbol} /> : <circle cx="8" cy="8" r="6" />}
+    </svg>
+  );
+}
+
+/**
+ * Moves focus to the other plate cell with a short green flash and scale-up,
+ * so the user sees where the typed digit or letter went.
+ */
+function focusPlateCell(input: HTMLInputElement | null) {
+  if (!input) return;
+
+  input.focus();
+
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  input.animate(
+    [
+      { backgroundColor: "rgba(80, 168, 71, 0.25)", transform: "scale(1.06)" },
+      {},
+    ],
+    { duration: 350, easing: "ease-out" },
+  );
+}
 
 type PersonalDataProps = {
   zone: ParkingZone | null;
@@ -49,37 +112,64 @@ const PersonalData = ({
   const [country, setCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [isContinuing, setIsContinuing] = useState(false);
   const [plateType, setPlateType] = useState<PlateType>("saudi");
+  const [saudiPlateType, setSaudiPlateType] =
+    useState<SaudiPlateType>("private");
+  const plateStrip = SAUDI_PLATE_TYPES[saudiPlateType];
 
-  const [numbers, setNumbers] = useState("");
-  const [letters, setLetters] = useState("");
+  const numbersInputRef = useRef<HTMLInputElement>(null);
+  const lettersInputRef = useRef<HTMLInputElement>(null);
   const plateValue = form.watch("plate");
   const continueDisabled = isSubmitting || isContinuing;
+
+  // The Saudi plate cells are read straight from the form value.
+  const plateMatch = (plateValue ?? "").match(
+    /^([\d\u0660-\u0669\u06f0-\u06f9]*)(.*)$/,
+  );
+  const numbers = sanitizePlateDigits(plateMatch?.[1] ?? "");
+  const letters = sanitizePlateLetters(plateMatch?.[2] ?? "");
 
   useEffect(() => {
     if (plateType !== "saudi" || !plateValue) {
       return;
     }
 
-    const match = plateValue.match(/^(\d*)(.*)$/);
-
-    if (!match) {
-      return;
-    }
-
-    const nextNumbers = (match[1] ?? "").slice(0, 4);
-    const nextLetters = sanitizePlateLetters(match[2] ?? "");
-
-    setNumbers(nextNumbers);
-    setLetters(nextLetters);
-
-    const nextPlate = `${nextNumbers}${nextLetters}`;
+    const nextPlate = `${numbers}${letters}`;
 
     if (nextPlate !== plateValue) {
       form.setValue("plate", nextPlate, {
         shouldValidate: true,
       });
     }
-  }, [plateValue, plateType, form]);
+  }, [plateValue, plateType, numbers, letters, form]);
+
+  // Digits go to the numbers cell and letters to the letters cell, whichever
+  // cell they were typed in; Arabic digits and letters become their Latin form.
+  function handleSaudiPlateInput(raw: string, cell: "numbers" | "letters") {
+    const typedDigits = sanitizePlateDigits(raw);
+    const typedLetters = sanitizePlateLetters(raw);
+
+    const nextNumbers =
+      cell === "numbers"
+        ? typedDigits
+        : sanitizePlateDigits(`${numbers}${typedDigits}`);
+    const nextLetters =
+      cell === "letters"
+        ? typedLetters
+        : sanitizePlateLetters(`${letters}${typedLetters}`);
+
+    form.setValue("plate", `${nextNumbers}${nextLetters}`, {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
+
+    if (cell === "numbers" && typedLetters) {
+      focusPlateCell(lettersInputRef.current);
+    }
+
+    if (cell === "letters" && typedDigits) {
+      focusPlateCell(numbersInputRef.current);
+    }
+  }
 
   async function handleContinue() {
     setIsContinuing(true);
@@ -136,22 +226,80 @@ const PersonalData = ({
                 form.clearErrors("plate");
               }}
             >
-              <TabsList className="h-12 w-full justify-center bg-neutral-200 dark:bg-transparent border-b border-neutral-500">
+              <TabsList className="grid h-13 w-full grid-cols-2 gap-1 rounded-full border border-natural-200 bg-natural-100 p-1 dark:border-natural-800 dark:bg-natural-900">
                 <TabsTrigger
                   value="saudi"
-                  className="flex h-full w-full cursor-pointer items-center justify-center border-b-3 border-transparent p-0 text-center text-neutral-600 dark:text-white data-[state=active]:border-primary-500 data-[state=active]:text-primary"
+                  className={PLATE_TAB_TRIGGER_CLASS}
                 >
-                  {t("saudiPlate")}
+                  <Image
+                    alt=""
+                    width={20}
+                    height={20}
+                    src="/icons/Saudi_Arabia.svg"
+                    className="size-5 shrink-0"
+                  />
+                  <span className="truncate">{t("saudiPlate")}</span>
                 </TabsTrigger>
 
                 <TabsTrigger
                   value="other"
-                  className="flex h-full w-full cursor-pointer items-center justify-center border-b-3 border-transparent p-0 text-center text-neutral-600 dark:text-white data-[state=active]:border-primary-500 data-[state=active]:text-primary"
+                  className={PLATE_TAB_TRIGGER_CLASS}
                 >
-                  {t("other")}
+                  <Globe className="size-5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{t("other")}</span>
                 </TabsTrigger>
               </TabsList>
               <TabsContent value="saudi">
+                {/*  Saudi plate type */}
+                <div className="mb-4 flex flex-col gap-2">
+                  <p className="text-sm font-semibold">
+                    {t("plateType")} <span className="text-red-500">*</span>
+                  </p>
+                  <div
+                    className="flex flex-wrap gap-2"
+                    role="group"
+                    aria-label={t("plateType")}
+                  >
+                    {SAUDI_PLATE_TYPE_IDS.map((id) => {
+                      const item = SAUDI_PLATE_TYPES[id];
+                      const selected = saudiPlateType === id;
+
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          aria-pressed={selected}
+                          disabled={continueDisabled}
+                          onClick={() => setSaudiPlateType(id)}
+                          className={`flex cursor-pointer items-center gap-1.5 rounded-full border py-1 ps-1 pe-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                            selected
+                              ? "border-primary-500 bg-primary-500/10 text-primary"
+                              : "border-neutral-300 text-neutral-600 hover:text-foreground dark:border-neutral-500 dark:text-white"
+                          }`}
+                        >
+                          <span
+                            className="flex size-5 items-center justify-center rounded-full border border-neutral-300 bg-white text-black dark:border-neutral-500"
+                            style={
+                              item.stripBg
+                                ? {
+                                    backgroundColor: item.stripBg,
+                                    color: item.stripText ?? undefined,
+                                  }
+                                : undefined
+                            }
+                          >
+                            <PlateSymbol
+                              symbol={item.symbol}
+                              className="size-3"
+                            />
+                          </span>
+                          {t(PLATE_TYPE_LABEL_KEYS[id])}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/*  Saudi plate */}
                 <div className="w-full flex justify-start max-w-full">
                   <FormControl dir="ltr">
@@ -161,19 +309,13 @@ const PersonalData = ({
                         {/* Numbers Input */}
                         <div className="flex items-center justify-center border-b-2 border-r-2 border-black dark:border-white">
                           <Input
+                            ref={numbersInputRef}
                             value={numbers}
-                            onChange={(e) => {
-                              const value = e.target.value.replace(/\D/g, "");
-
-                              setNumbers(value);
-
-                              form.setValue("plate", `${value}${letters}`, {
-                                shouldValidate: true,
-                                shouldDirty: true,
-                              });
-                            }}
+                            onChange={(e) =>
+                              handleSaudiPlateInput(e.target.value, "numbers")
+                            }
                             inputMode="numeric"
-                            maxLength={4}
+                            autoComplete="off"
                             placeholder="...."
                             disabled={continueDisabled}
                             className="h-full w-full border-0 text-center lg:text-2xl md:text-xl text-lg shadow-none focus-visible:ring-0"
@@ -183,20 +325,13 @@ const PersonalData = ({
                         {/* Letters Input */}
                         <div className="flex items-center justify-center border-b-2 border-black dark:border-white">
                           <Input
+                            ref={lettersInputRef}
                             value={letters}
-                            onChange={(e) => {
-                              const value = sanitizePlateLetters(
-                                e.target.value,
-                              );
-
-                              setLetters(value);
-
-                              form.setValue("plate", `${numbers}${value}`, {
-                                shouldValidate: true,
-                                shouldDirty: true,
-                              });
-                            }}
-                            maxLength={3}
+                            onChange={(e) =>
+                              handleSaudiPlateInput(e.target.value, "letters")
+                            }
+                            autoComplete="off"
+                            autoCapitalize="characters"
                             placeholder="A A A"
                             disabled={continueDisabled}
                             className="h-full w-full border-0 text-center lg:text-2xl md:text-xl text-lg shadow-none focus-visible:ring-0"
@@ -223,7 +358,17 @@ const PersonalData = ({
                       </div>
 
                       {/* Saudi Section */}
-                      <div className="flex w-13.75 flex-col items-center justify-center gap-1 border-l-2 border-black dark:border-white py-2">
+                      <div
+                        className="flex w-13.75 flex-col items-center justify-center gap-1 border-l-2 border-black dark:border-white py-2"
+                        style={
+                          plateStrip.stripBg
+                            ? {
+                                backgroundColor: plateStrip.stripBg,
+                                color: plateStrip.stripText ?? undefined,
+                              }
+                            : undefined
+                        }
+                      >
                         <Image
                           alt={t("saudiArabiaAlt")}
                           width={25}
@@ -239,7 +384,10 @@ const PersonalData = ({
                           <span>A</span>
                         </span>
 
-                        <span className="size-2 rounded-full bg-black dark:bg-white" />
+                        <PlateSymbol
+                          symbol={plateStrip.symbol}
+                          className="size-3"
+                        />
                       </div>
                     </div>
                   </FormControl>

@@ -182,6 +182,12 @@
     "backHome": "Back to home",
     "saudiPlate": " Saudi Plate No.",
     "other": "Other",
+    "plateType": "Plate type",
+    "plateTypePrivate": "Private",
+    "plateTypePublic": "Public",
+    "plateTypeDiplomatic": "Diplomatic",
+    "plateTypeTemporary": "Temporary",
+    "plateTypeCommercial": "Commercial",
     "plate-number-hint": "Enter the plate number from left to right using English letters and numbers, such as X Y Z 1 2 3 4"
   },
   "Header": {

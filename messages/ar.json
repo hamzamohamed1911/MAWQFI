@@ -182,6 +182,12 @@
     "backHome": "العودة للرئيسية",
     "saudiPlate": "رقم اللوحة السعودية",
     "other": "أخرى",
+    "plateType": "نوع اللوحة",
+    "plateTypePrivate": "خصوصي",
+    "plateTypePublic": "نقل عام",
+    "plateTypeDiplomatic": "دبلوماسي",
+    "plateTypeTemporary": "مؤقت",
+    "plateTypeCommercial": "تجاري",
     "plate-number-hint": "أدخل رقم اللوحة من اليسار إلى اليمين باستخدام الأحرف والأرقام الإنجليزية، مثل X Y Z 1 2 3 4"
   },
   "Header": {
