@@ -12,3 +12,8 @@ export function apiSuccess<T>(data: T): ApiActionResult<T> {
 export function apiFailure(error: ApiErrorBody): ApiActionResult<never> {
   return { ok: false, error };
 }
+
+/** True when confirm answered 202: the shopper has not finished paying yet. */
+export function isPaymentPending(error: ApiErrorBody): boolean {
+  return error.pending === true;
+}

@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import type { ParkingZone } from "@/lib/zones";
 import { BookingInput } from "../schemas/booking.schema";
 import {
@@ -12,7 +13,6 @@ import type {
   ActivateBookingErrorResponse,
   ActivateBookingResponse,
   BookingQuoteResponse,
-  CheckoutReturnResponse,
   ConfirmBookingResponse,
 } from "@/lib/types/zone";
 
@@ -24,10 +24,34 @@ function getApiBaseUrl(): string {
   return base;
 }
 
+/**
+ * Headers for every public booking call.
+ * X-Client-App-Key identifies this booking site to the API (sent once CLIENT_APP_KEY is set).
+ * X-Booking-Host is the browser host: calls run on the Next server, not in the browser.
+ */
+async function getApiHeaders(
+  extra: Record<string, string> = {},
+): Promise<Record<string, string>> {
+  const key = process.env.CLIENT_APP_KEY?.trim();
+  const requestHeaders = await headers();
+  const bookingHost =
+    process.env.BOOKING_HOST?.trim() ||
+    requestHeaders.get("x-forwarded-host") ||
+    requestHeaders.get("host");
+
+  return {
+    "Content-Type": "application/json",
+    ...(key ? { "X-Client-App-Key": key } : {}),
+    ...(bookingHost ? { "X-Booking-Host": bookingHost } : {}),
+    ...extra,
+  };
+}
+
 export async function fetchZone(qrId: string) {
-  const response = await fetch(`${getApiBaseUrl()}/public/zones/${qrId}`, {
-    cache: "no-store",
-  });
+  const response = await fetch(
+    `${getApiBaseUrl()}/public/zones/${encodeURIComponent(qrId)}/`,
+    { cache: "no-store", headers: await getApiHeaders() },
+  );
   const data = (await response.json()) as ParkingZone & { detail?: string };
 
   if (!response.ok) {
@@ -42,7 +66,7 @@ export async function submitBooking(
 ): Promise<ApiActionResult<BookingQuoteResponse>> {
   const response = await fetch(`${getApiBaseUrl()}/public/bookings/checkout/`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await getApiHeaders(),
     body: JSON.stringify(bookingBody),
   });
   const data = (await response.json()) as BookingQuoteResponse & ApiErrorBody;
@@ -54,40 +78,29 @@ export async function submitBooking(
   return apiSuccess(data);
 }
 
-export async function submitBookingReturn(params: {
-  checkout_id: string;
-  tap_id: string;
-}): Promise<ApiActionResult<CheckoutReturnResponse>> {
-  const response = await fetch(`${getApiBaseUrl()}/public/bookings/confirm/`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      checkout_id: params.checkout_id,
-      tap_id: params.tap_id,
-    }),
-  });
-  const data = (await response.json()) as CheckoutReturnResponse & ApiErrorBody;
-  console.log("data", data);
-
-  if (!response.ok) {
-    return apiFailure(data);
-  }
-
-  return apiSuccess(data);
-}
-
+/**
+ * Asks the API whether a checkout was paid, then creates the booking.
+ * 200/201 with payment.ok = paid. 202 = shopper has not finished: returned
+ * as a failure with `pending: true` (see isPaymentPending).
+ * tran_ref = provider reference when the return page has one (Tap's tap_id).
+ */
 export async function confirmBooking(
   checkout_id: string,
+  tran_ref?: string,
 ): Promise<ApiActionResult<ConfirmBookingResponse>> {
   const response = await fetch(`${getApiBaseUrl()}/public/bookings/confirm/`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ checkout_id }),
+    headers: await getApiHeaders(),
+    body: JSON.stringify(tran_ref ? { checkout_id, tran_ref } : { checkout_id }),
   });
   const data = (await response.json()) as ConfirmBookingResponse & ApiErrorBody;
 
-  if (!response.ok) {
-    return apiFailure(data);
+  if (response.status === 202) {
+    return apiFailure({ ...data, pending: true });
+  }
+
+  if (!response.ok || !data.payment?.ok || !data.booking) {
+    return apiFailure({ ...data, status: response.status });
   }
 
   return apiSuccess(data);
@@ -105,6 +118,7 @@ export async function activateBooking(params: {
     `${getApiBaseUrl()}/public/bookings/active/?${search}`,
     {
       cache: "no-store",
+      headers: await getApiHeaders(),
     },
   );
 
@@ -124,6 +138,7 @@ export async function fetchBooking(bookingId: string) {
     `${getApiBaseUrl()}/public/bookings/${bookingId}`,
     {
       cache: "no-store",
+      headers: await getApiHeaders(),
     },
   );
   const data = await response.json();
@@ -142,7 +157,10 @@ export async function fetchBookingBillHtml(
   const query = new URLSearchParams({ plate });
   const response = await fetch(
     `${getApiBaseUrl()}/public/bookings/${encodeURIComponent(String(bookingId))}/bill/?${query}`,
-    { cache: "no-store", headers: { Accept: "text/html" } },
+    {
+      cache: "no-store",
+      headers: await getApiHeaders({ Accept: "text/html" }),
+    },
   );
 
   if (!response.ok) {

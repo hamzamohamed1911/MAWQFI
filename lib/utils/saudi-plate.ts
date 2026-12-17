@@ -122,12 +122,16 @@ export function isValidSaudiPlate(plate: string): boolean {
   return SAUDI_PLATE_PATTERN.test(normalized);
 }
 
-export type SaudiPlateType =
-  | "private"
-  | "public"
-  | "diplomatic"
-  | "temporary"
-  | "commercial";
+/** Plate types, spelled as the API's `plate_type` values. */
+export const SAUDI_PLATE_TYPE_VALUES = [
+  "private",
+  "public_transport",
+  "diplomatic",
+  "temporary",
+  "commercial",
+] as const;
+
+export type SaudiPlateType = (typeof SAUDI_PLATE_TYPE_VALUES)[number];
 
 /**
  * Colors of the KSA strip per plate type, and the shape drawn under it:
@@ -139,12 +143,11 @@ export const SAUDI_PLATE_TYPES: Record<
   { stripBg: string | null; stripText: string | null; symbol: string | null }
 > = {
   private: { stripBg: null, stripText: null, symbol: "" },
-  public: { stripBg: "#FACC15", stripText: "#111827", symbol: "8,2 14,13 2,13" },
+  public_transport: { stripBg: "#FACC15", stripText: "#111827", symbol: "8,2 14,13 2,13" },
   diplomatic: { stripBg: "#00843D", stripText: "#FFFFFF", symbol: null },
   temporary: { stripBg: "#D1D5DB", stripText: "#111827", symbol: "13,2 13,14 2,8" },
   commercial: { stripBg: "#0284C7", stripText: "#111827", symbol: "2,3 14,3 8,14" },
 };
 
-export const SAUDI_PLATE_TYPE_IDS = Object.keys(
-  SAUDI_PLATE_TYPES,
-) as SaudiPlateType[];
+export const SAUDI_PLATE_TYPE_IDS: readonly SaudiPlateType[] =
+  SAUDI_PLATE_TYPE_VALUES;

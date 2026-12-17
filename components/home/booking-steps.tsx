@@ -65,7 +65,7 @@ type BookingStepsProps = {
   activeBooking?: ActiveBooking | null;
   activeBookingError?: string | null;
   checkoutId?: string;
-  tapId?: string;
+  tranRef?: string;
 };
 
 export function BookingSteps({
@@ -74,7 +74,7 @@ export function BookingSteps({
   activeBooking = null,
   activeBookingError = null,
   checkoutId,
-  tapId,
+  tranRef,
 }: BookingStepsProps) {
   const t = useTranslations("HomePage");
   const tHeader = useTranslations("Header");
@@ -91,9 +91,11 @@ export function BookingSteps({
   const [confirmResult, setConfirmResult] =
     useState<ConfirmBookingResponse | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
-  const isTapReturn = Boolean(checkoutId?.trim() && tapId?.trim());
+  // The pay page sends the shopper back with checkout_id
+  // (HyperPay adds only that; Tap also adds tap_id).
+  const isPaymentReturn = Boolean(checkoutId?.trim());
   const [step, setStep] = useState<BookingStep>(
-    isTapReturn ? "4" : DEFAULT_BOOKING_STEP,
+    isPaymentReturn ? "4" : DEFAULT_BOOKING_STEP,
   );
 
   function handleStepChange(value: string) {
@@ -196,8 +198,9 @@ export function BookingSteps({
       const redirectUrl = checkout.redirect_url?.trim() ?? "";
       storeCheckout({ booking: values });
 
-      // Tap charges off-site and returns through shopper_result_url.
-      if (checkout.provider !== "stub" && redirectUrl) {
+      // HyperPay/Tap charge off-site and return through shopper_result_url.
+      // A free checkout has an empty redirect_url and is confirmed right away.
+      if (redirectUrl) {
         return { checkout, confirmed: null, redirectUrl };
       }
 
@@ -380,7 +383,7 @@ export function BookingSteps({
                     onStartBooking={handleBackToPersonalData}
                     onRetry={handleRetryPayment}
                     checkoutId={checkoutId}
-                    tapId={tapId}
+                    tranRef={tranRef}
                   />
                 ) : null}
               </TabsContent>

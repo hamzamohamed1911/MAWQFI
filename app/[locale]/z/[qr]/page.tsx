@@ -43,6 +43,7 @@ type BookingPageProps = {
     step?: string;
     hours?: string;
     checkout_id?: string;
+    /** Tap's charge id on return; sent to confirm as tran_ref. */
     tap_id?: string;
   }>;
 };
@@ -66,7 +67,7 @@ export default async function BookingPage({
           step={step}
           hours={hours}
           checkoutId={checkout_id}
-          tapId={tap_id}
+          tranRef={tap_id}
         />
       </div>
     </main>

@@ -9,7 +9,8 @@ import {
   FormMessage,
 } from "../ui/form";
 import { CountryCode } from "libphonenumber-js/core";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { getLocaleDirection } from "@/i18n/routing";
 import { PhoneInputField } from "./phone-input-field";
 import { BookingInput } from "@/lib/schemas/booking.schema";
 import { UseFormReturn } from "react-hook-form";
@@ -33,7 +34,7 @@ import { ZoneCard } from "./zone-card";
 
 const PLATE_TYPE_LABEL_KEYS = {
   private: "plateTypePrivate",
-  public: "plateTypePublic",
+  public_transport: "plateTypePublic",
   diplomatic: "plateTypeDiplomatic",
   temporary: "plateTypeTemporary",
   commercial: "plateTypeCommercial",
@@ -107,14 +108,25 @@ const PersonalData = ({
   const DEFAULT_COUNTRY: Country = "SA";
 
   const t = useTranslations("HomePage");
+  const dir = getLocaleDirection(useLocale());
   type PlateType = "saudi" | "other";
 
   const [country, setCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [isContinuing, setIsContinuing] = useState(false);
-  const [plateType, setPlateType] = useState<PlateType>("saudi");
-  const [saudiPlateType, setSaudiPlateType] =
-    useState<SaudiPlateType>("private");
+  const [plateType, setPlateType] = useState<PlateType>(() =>
+    form.getValues("plate_type") === null ? "other" : "saudi",
+  );
+  // Start from the form value (kept when the shopper retries a payment).
+  const [saudiPlateType, setSaudiPlateType] = useState<SaudiPlateType>(
+    () => form.getValues("plate_type") ?? "private",
+  );
   const plateStrip = SAUDI_PLATE_TYPES[saudiPlateType];
+
+  // plate_type goes to checkout: the chosen type for a Saudi plate, null otherwise.
+  function selectSaudiPlateType(id: SaudiPlateType) {
+    setSaudiPlateType(id);
+    form.setValue("plate_type", id, { shouldDirty: true });
+  }
 
   const numbersInputRef = useRef<HTMLInputElement>(null);
   const lettersInputRef = useRef<HTMLInputElement>(null);
@@ -222,15 +234,18 @@ const PersonalData = ({
             <Tabs
               value={plateType}
               onValueChange={(value) => {
-                setPlateType(value as "saudi" | "other");
+                const nextPlateType = value as PlateType;
+                setPlateType(nextPlateType);
+                form.setValue(
+                  "plate_type",
+                  nextPlateType === "saudi" ? saudiPlateType : null,
+                  { shouldDirty: true },
+                );
                 form.clearErrors("plate");
               }}
             >
               <TabsList className="grid h-13 w-full grid-cols-2 gap-1 rounded-full border border-natural-200 bg-natural-100 p-1 dark:border-natural-800 dark:bg-natural-900">
-                <TabsTrigger
-                  value="saudi"
-                  className={PLATE_TAB_TRIGGER_CLASS}
-                >
+                <TabsTrigger value="saudi" className={PLATE_TAB_TRIGGER_CLASS}>
                   <Image
                     alt=""
                     width={20}
@@ -241,17 +256,15 @@ const PersonalData = ({
                   <span className="truncate">{t("saudiPlate")}</span>
                 </TabsTrigger>
 
-                <TabsTrigger
-                  value="other"
-                  className={PLATE_TAB_TRIGGER_CLASS}
-                >
+                <TabsTrigger value="other" className={PLATE_TAB_TRIGGER_CLASS}>
                   <Globe className="size-5 shrink-0" aria-hidden="true" />
                   <span className="truncate">{t("other")}</span>
                 </TabsTrigger>
               </TabsList>
               <TabsContent value="saudi">
                 {/*  Saudi plate type */}
-                <div className="mb-4 flex flex-col gap-2">
+                {/* Tabs render dir="ltr", so set the page direction here. */}
+                <div dir={dir} className="mb-4 flex flex-col  gap-2 ">
                   <p className="text-sm font-semibold">
                     {t("plateType")} <span className="text-red-500">*</span>
                   </p>
@@ -270,7 +283,7 @@ const PersonalData = ({
                           type="button"
                           aria-pressed={selected}
                           disabled={continueDisabled}
-                          onClick={() => setSaudiPlateType(id)}
+                          onClick={() => selectSaudiPlateType(id)}
                           className={`flex cursor-pointer items-center gap-1.5 rounded-full border py-1 ps-1 pe-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                             selected
                               ? "border-primary-500 bg-primary-500/10 text-primary"

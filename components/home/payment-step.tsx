@@ -3,12 +3,13 @@
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { CalendarX, Copy, Info, Loader2, RefreshCw } from "lucide-react";
+import { CalendarX, Clock, Copy, Info, Loader2, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { submitBookingReturn } from "@/lib/api/zones";
+import { isPaymentPending } from "@/lib/api/action-result";
+import { confirmBooking } from "@/lib/api/zones";
 import { readStoredCheckout } from "@/lib/booking-checkout-session";
 import type { ParkingZone } from "@/lib/zones";
 import { ViewInvoiceButton } from "@/components/home/view-invoice-button";
@@ -23,11 +24,15 @@ import { formatRemainingDuration } from "@/lib/utils/format-remaining";
 import { formatDateTime } from "@/lib/utils/formatDateTime";
 import { cn } from "@/lib/utils/cn";
 
-type TapReturnState =
+type PaymentReturnState =
   | { status: "idle" }
-  | { status: "pending" }
+  | { status: "checking" }
+  | { status: "awaiting" }
   | { status: "ok"; booking: ActiveBooking; payment: PaymentResult }
   | { status: "failed"; hours: number | null };
+
+const PENDING_RETRIES = 4;
+const PENDING_RETRY_DELAY_MS = 3000;
 
 type PaymentStepProps = {
   activeBooking: ActiveBooking | null;
@@ -39,7 +44,7 @@ type PaymentStepProps = {
   onStartBooking: () => void;
   onRetry?: () => void;
   checkoutId?: string;
-  tapId?: string;
+  tranRef?: string;
 };
 
 function DetailRow({
@@ -77,60 +82,97 @@ export function PaymentStep({
   onStartBooking,
   onRetry,
   checkoutId,
-  tapId,
+  tranRef,
 }: PaymentStepProps) {
   const t = useTranslations("HomePage");
 
   const checkout = checkoutId?.trim() ?? "";
-  const tap = tapId?.trim() ?? "";
-  const isTapReturn = checkout.length > 0 && tap.length > 0;
+  const ref = tranRef?.trim() ?? "";
+  const isPaymentReturn = checkout.length > 0;
 
   const sentReturnKey = useRef<string | null>(null);
-  const [tapReturn, setTapReturn] = useState<TapReturnState>(
-    isTapReturn ? { status: "pending" } : { status: "idle" },
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  const [paymentReturn, setPaymentReturn] = useState<PaymentReturnState>(
+    isPaymentReturn ? { status: "checking" } : { status: "idle" },
   );
 
   useEffect(() => {
-    if (!isTapReturn) {
+    if (!isPaymentReturn) {
       return;
     }
 
-    const key = `${checkout}|${tap}`;
+    const key = `${checkout}|${ref}|${checkAttempt}`;
     if (sentReturnKey.current === key) {
       return;
     }
     sentReturnKey.current = key;
 
-    void submitBookingReturn({
-      checkout_id: checkout,
-      tap_id: tap,
-    }).then((result) => {
-      if (result.ok) {
-        setTapReturn({
-          status: "ok",
-          booking: result.data.booking,
-          payment: result.data.payment,
-        });
-        return;
-      }
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-      const hours = readStoredCheckout()?.booking.hours;
-      setTapReturn({
-        status: "failed",
-        hours: typeof hours === "number" && hours > 0 ? hours : null,
+    // Confirm answers 202 while the shopper has not finished paying; ask a
+    // few more times before showing the "still processing" screen.
+    const check = (pendingRetriesLeft: number) => {
+      void confirmBooking(checkout, ref || undefined).then((result) => {
+        if (cancelled) {
+          return;
+        }
+
+        if (result.ok) {
+          setPaymentReturn({
+            status: "ok",
+            booking: result.data.booking,
+            payment: result.data.payment,
+          });
+          return;
+        }
+
+        if (isPaymentPending(result.error)) {
+          if (pendingRetriesLeft > 0) {
+            timer = setTimeout(
+              () => check(pendingRetriesLeft - 1),
+              PENDING_RETRY_DELAY_MS,
+            );
+          } else {
+            setPaymentReturn({ status: "awaiting" });
+          }
+          return;
+        }
+
+        const hours = readStoredCheckout()?.booking.hours;
+        setPaymentReturn({
+          status: "failed",
+          hours: typeof hours === "number" && hours > 0 ? hours : null,
+        });
       });
-    });
-  }, [checkout, isTapReturn, tap]);
+    };
+
+    check(PENDING_RETRIES);
+
+    return () => {
+      cancelled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+    };
+  }, [checkout, isPaymentReturn, ref, checkAttempt]);
+
+  function handleCheckAgain() {
+    setPaymentReturn({ status: "checking" });
+    setCheckAttempt((attempt) => attempt + 1);
+  }
 
   const locale = useLocale();
   const booking =
-    tapReturn.status === "ok"
-      ? tapReturn.booking
-      : isTapReturn
+    paymentReturn.status === "ok"
+      ? paymentReturn.booking
+      : isPaymentReturn
         ? null
         : (confirmResult?.booking ?? activeBooking);
   const payment =
-    tapReturn.status === "ok" ? tapReturn.payment : confirmResult?.payment;
+    paymentReturn.status === "ok"
+      ? paymentReturn.payment
+      : confirmResult?.payment;
 
   const expiresAt = booking?.expires_at;
   const targetMs = useMemo(
@@ -176,7 +218,7 @@ export function PaymentStep({
         })
       : (booking?.site_name ?? booking?.zone_name ?? "—");
 
-  if (tapReturn.status === "pending") {
+  if (paymentReturn.status === "checking") {
     return (
       <div className="mx-auto flex w-full max-w-lg justify-center py-16">
         <Loader2 className="size-8 animate-spin text-primary-600" aria-hidden />
@@ -184,14 +226,38 @@ export function PaymentStep({
     );
   }
 
-  if (tapReturn.status === "failed") {
+  if (paymentReturn.status === "awaiting") {
+    return (
+      <div className="mx-auto flex w-full max-w-lg flex-col items-center gap-4 py-10 text-center">
+        <div className="flex size-20 items-center justify-center rounded-full bg-primary-50 text-primary-600 dark:bg-primary-900/40 dark:text-primary-300">
+          <Clock className="size-10" aria-hidden />
+        </div>
+        <h2 className="text-xl font-bold text-foreground">
+          {t("paymentPendingTitle")}
+        </h2>
+        <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
+          {t("paymentPendingHint")}
+        </p>
+        <Button
+          type="button"
+          className="mt-2 h-12 w-full rounded-full text-base font-semibold"
+          onClick={handleCheckAgain}
+        >
+          {t("paymentPendingCheckAgain")}
+          <RefreshCw className="size-4" aria-hidden />
+        </Button>
+      </div>
+    );
+  }
+
+  if (paymentReturn.status === "failed") {
     const requestLocation =
       zone?.site_name && zone?.name
         ? t("locationZoneLine", { site: zone.site_name, zone: zone.name })
         : (zone?.site_name ?? zone?.name ?? "—");
     const plate = requestPlate?.trim() || "—";
-    const duration = tapReturn.hours
-      ? t("paymentFailedDuration", { count: tapReturn.hours * 60 })
+    const duration = paymentReturn.hours
+      ? t("paymentFailedDuration", { count: paymentReturn.hours * 60 })
       : "—";
 
     return (

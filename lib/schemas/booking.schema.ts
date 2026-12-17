@@ -1,7 +1,10 @@
 import { z } from "zod";
 
 import { isValidPhoneNumberForCountry } from "@/lib/utils/phone";
-import { isValidSaudiPlate } from "@/lib/utils/saudi-plate";
+import {
+  isValidSaudiPlate,
+  SAUDI_PLATE_TYPE_VALUES,
+} from "@/lib/utils/saudi-plate";
 
 type TranslateFn = (key: string) => string;
 export const createBookingSchema = (t: TranslateFn) =>
@@ -10,6 +13,9 @@ export const createBookingSchema = (t: TranslateFn) =>
       zone: z.number().int().positive(t("validation-zone-required")),
 
       plate: z.string().trim().min(1, t("validation-plate-required")),
+
+      // Saudi plate type; null for a non-Saudi plate ("other" tab).
+      plate_type: z.enum(SAUDI_PLATE_TYPE_VALUES).nullable().optional(),
 
       phone_country: z.string().min(1, t("validation-field-required")),
 
@@ -33,6 +39,7 @@ export type BookingInput = z.infer<ReturnType<typeof createBookingSchema>>;
 export const bookingDefaultValues: BookingInput = {
   zone: 0,
   plate: "",
+  plate_type: "private",
   phone: "",
   phone_country: "SA",
   hours: 1,

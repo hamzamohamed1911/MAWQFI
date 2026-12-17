@@ -12,7 +12,7 @@ type BookingPanelProps = {
   step?: string;
   hours?: string;
   checkoutId?: string;
-  tapId?: string;
+  tranRef?: string;
 };
 
 export async function BookingPanel({
@@ -23,7 +23,7 @@ export async function BookingPanel({
   step,
   hours,
   checkoutId,
-  tapId,
+  tranRef,
 }: BookingPanelProps) {
   const t = await getTranslations("HomePage");
   let zone = null;
@@ -46,7 +46,7 @@ export async function BookingPanel({
     if (trimmedPlate) search.set("plate", trimmedPlate);
     if (hours) search.set("hours", hours);
     if (checkoutId) search.set("checkout_id", checkoutId);
-    if (tapId) search.set("tap_id", tapId);
+    if (tranRef) search.set("tap_id", tranRef);
     redirect(`/${locale}/z/${encodeURIComponent(qrId)}?${search.toString()}`);
   }
 
@@ -68,7 +68,7 @@ export async function BookingPanel({
       activeBooking={activeBooking}
       activeBookingError={activeBookingError}
       checkoutId={checkoutId}
-      tapId={tapId}
+      tranRef={tranRef}
     />
   );
 }
